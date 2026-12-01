@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --import tsx --test tests/*.test.ts",
     "check": "npm test && npm run build",
+    "coverage": "node tools/coverage/run.mjs",
     "play": "node scripts/serve.mjs"
   },
   "devDependencies": {
