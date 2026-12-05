@@ -19,3 +19,9 @@ test("median of eight separate clicks estimates late input and leaves samples un
   assert.equal(calibratedOffset(taps), 80);
   assert.deepEqual(taps, before);
 });
+
+test("odd-sized calibration samples use the middle measurement and clamp it", () => {
+  const taps = [200, 210, 225, -1, 250].map((delta, beat) => ({ beat, delta }));
+  assert.equal(calibratedOffset(taps), 200);
+  assert.equal(calibratedOffset(taps.map((tap) => ({ ...tap, delta: -tap.delta }))), -200);
+});
