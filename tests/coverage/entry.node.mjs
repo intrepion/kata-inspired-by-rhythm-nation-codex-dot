@@ -122,4 +122,39 @@ test('a real track can start, accept rating input, pause on hide, resume and rec
  audio.currentTime=offsetStart+tracks[0].beats*60/tracks[0].bpm+1;frame();
  assert.equal($('#cover-title').textContent,'You found the pulse.');
  assert.equal(read().bests[0],updated);
+ // Space should operate the settings control, not the playfield.
+ const slider=$('#volume');slider.tagName='INPUT';
+ let prevented=false;
+ win.get('keydown')({code:'Space',target:slider,preventDefault(){prevented=true;}});
+ assert.equal(prevented,false);
+
+ localStorage.setItem=()=>{throw Error('Quota exceeded');};
+ slider.value='42';slider.oninput();
+ assert.equal(slider.value,'42');
+ assert.equal($('#volume-value').textContent,'42%');
+ trackButtons[2].click();
+ assert.equal($('#track-label').textContent,tracks[2].name.toUpperCase());
+ $('#start').click();await flush();
+ assert.equal($('#status').textContent,'SIGNAL LIVE');
+ const pressEscape=()=>say('Escape');
+ pressEscape();await flush();
+ assert.equal($('#status').textContent,'PAUSED');
+ pressEscape();await flush();
+ assert.equal($('#status').textContent,'SIGNAL LIVE');
+
+ // A dropped focus must not leave the game taking input behind Help.
+ $('#help').click();await flush();
+ assert.equal($('#tutorial').open,true);
+ let score=$('#score').textContent;
+ const blocked=()=>assert.equal($('#score').textContent,score);
+ pads[0].click();blocked();
+ pads[0].onpointerdown({preventDefault(){}});blocked();
+ say('KeyD');blocked();
+ $('#close-help').click();
+ $('#pause').click();await flush();
+ assert.equal($('#status').textContent,'SIGNAL LIVE');
+ audio.currentTime+=300;frame();
+ assert.equal($('#status').textContent,'TRACK COMPLETE');
+ assert.match($('#cover-copy').innerHTML,/Storage unavailable/);
+
 });
