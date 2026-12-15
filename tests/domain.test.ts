@@ -85,3 +85,12 @@ test("storage tolerates corrupt and hostile values", () => {
     { offset: 200, volume: 0, bests: [12, 0, 0, 0] },
   );
 });
+
+test("when two orbs share a lane, the closer one receives the hit",()=>{
+ const r=createRun(0);
+ r.orbs=[{lane:0,time:2},{lane:0,time:2.2}];
+ const outcome=press(r,0,2.12);
+ assert.equal(outcome.run.orbs[0].hit,undefined);
+ assert.equal(outcome.run.orbs[1].hit,"Good");
+ assert.equal(parseSave("null").volume,.5);
+});
