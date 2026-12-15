@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {tracks,createRun} from '../../src/domain.ts';
 
 test('a real track can start, accept rating input, pause on hide, resume and record its result',async()=>{
- const n=new Map(), win=new Map(), doc=new Map(), saves=new Map(), tones=[];let focused=true, denyAudio=false;
+ const n=new Map(), win=new Map(), doc=new Map(), saves=new Map([['lumen-relay-v1',JSON.stringify({bests:[0,42,0,0]})]]), tones=[];let focused=true, denyAudio=false, delayResume=false, releaseResume;
  const grad={addColorStop(){}};
  const ctx=new Proxy({createLinearGradient(){return grad;},createRadialGradient(){return grad;}},{get(o,k){return o[k]??(()=>{});}});
  class Item {
@@ -22,7 +22,8 @@ test('a real track can start, accept rating input, pause on hide, resume and rec
  globalThis.AudioContext=class {
   currentTime=4;state='suspended';destination={};
   constructor(){audio=this;}
-  async resume(){this.state=denyAudio?'suspended':'running';} async suspend(){this.state='suspended';}
+  async resume(){if(delayResume)await new Promise(resolve=>{releaseResume=resolve});this.state=denyAudio?'suspended':'running';}
+  async suspend(){this.state='suspended';}
   createGain(){return {connect(){},disconnect(){},gain:{setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}};}
   createOscillator(){return {frequency:{setValueAtTime(){}},connect(){},disconnect(){},start(t){tones.push(t);},stop(){}};}
  };
@@ -30,12 +31,21 @@ test('a real track can start, accept rating input, pause on hide, resume and rec
  let frame;globalThis.requestAnimationFrame=fn=>{frame=fn;};
  await import('../../src/main.ts');
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ assert.match($('#app').innerHTML,/BEST 42/);
+ const silent=$('#feedback').textContent;
+ pads[0].click();
+ assert.equal($('#feedback').textContent,silent,'menu input does not score');
  trackButtons[0].click();$('#start').click();await flush();
  assert.equal($('#status').textContent,'SIGNAL LIVE');
  assert.ok(tones.length>0);
  frame();assert.match($('#remaining').textContent,/COUNT IN/);
  const first=createRun(0).orbs[0];audio.currentTime=4.3+first.time;
- pads[first.lane].click();frame();
+ const firstPadKey={code:'Space',target:pads[first.lane],preventDefault(){}};
+ win.get('keydown')(firstPadKey);
+ const firstScore=$('#score').textContent;
+ win.get('keydown')(firstPadKey);
+ assert.equal($('#score').textContent,firstScore,'held Space does not score twice');
+ win.get('keyup')(firstPadKey);frame();
  assert.ok(Number($('#score').textContent)>0);
  document.hidden=true;doc.get('visibilitychange')();await flush();
  assert.equal($('#status').textContent,'PAUSED');assert.equal(audio.state,'suspended');
@@ -84,6 +94,8 @@ test('a real track can start, accept rating input, pause on hide, resume and rec
  $('#restart').click();await flush();
  assert.equal($('#status').textContent,'SIGNAL LIVE');
  assert.equal(Number($('#score').textContent),0);
+ $('#pause').click();await flush();assert.equal($('#status').textContent,'PAUSED');
+ $('#pause').click();await flush();assert.equal($('#status').textContent,'SIGNAL LIVE');
  $('#help').click();await flush();assert.equal($('#status').textContent,'PAUSED');
  $('#close-help').click();assert.equal($('#tutorial').open,false);
  assert.equal(read().bests[0],updated);
@@ -157,4 +169,43 @@ test('a real track can start, accept rating input, pause on hide, resume and rec
  assert.equal($('#status').textContent,'TRACK COMPLETE');
  assert.match($('#cover-copy').innerHTML,/Storage unavailable/);
 
+ // Start must not take focus back if the audio promise resolves in a hidden tab.
+ const startTitle=$('#status').textContent;
+ delayResume=true;$('#start').click();$('#start').click();$('#restart').click();
+ assert.equal($('#status').textContent,startTitle);
+ document.hidden=true;releaseResume();await flush();document.hidden=false;
+ assert.equal($('#status').textContent,'READY TO CONNECT');
+ assert.equal(audio.state,'suspended');
+ denyAudio=true;delayResume=false;$('#start').click();await flush();
+ assert.match($('#cover-copy').textContent,/Audio unavailable/);
+ denyAudio=false;$('#start').click();await flush();
+ const emptyFeedback=$('#feedback').textContent;
+ pads[0].click();assert.equal($('#feedback').textContent,emptyFeedback,'count-in is not a scoring window');
+ audio.state='interrupted';frame();await flush();
+ assert.equal($('#status').textContent,'PAUSED');
+ assert.match($('#cover-copy').textContent,/Audio was interrupted/);
+ delayResume=true;$('#start').click();$('#start').click();focused=false;releaseResume();await flush();focused=true;
+ assert.equal($('#status').textContent,'PAUSED');
+ delayResume=false;
+
+ $('#calibrate').click();await flush();
+ assert.equal($('#status').textContent,'CALIBRATING');
+ audio.currentTime+=1.045;pads[1].onpointerdown({preventDefault(){}});
+ assert.match($('#start').textContent,/1 of 8/);
+ $('#restart').click();assert.equal($('#status').textContent,'READY TO CONNECT');
+ $('#calibrate').click();await flush();
+ audio.state='interrupted';frame();await flush();
+ assert.equal($('#cover-title').textContent,'Calibration interrupted');
+
+ delayResume=true;$('#calibrate').click();$('#calibrate').click();focused=false;releaseResume();await flush();focused=true;
+ assert.notEqual($('#status').textContent,'CALIBRATING');
+ // Selecting a new track invalidates any pending start, resume or calibration.
+ for(const action of ['#start','#calibrate']){
+   $(action).click();trackButtons[1].click();releaseResume();await flush();
+   assert.equal($('#status').textContent,'READY TO CONNECT');
+ }
+ delayResume=false;$('#start').click();await flush();
+ pressEscape();await flush();assert.equal($('#status').textContent,'PAUSED');
+ delayResume=true;$('#start').click();trackButtons[1].click();releaseResume();await flush();
+ assert.equal($('#status').textContent,'READY TO CONNECT');
 });
